@@ -71,11 +71,17 @@ if (isNil "F_OVER_ONLY") then { F_OVER_ONLY = false };
 		if ((_unit getVariable["ACE_isUnconscious", false]) || lifeState _unit == "INCAPACITATED") then {
 			_icon = "\a3\ui_f\data\IGUI\Cfg\holdActions\holdAction_forceRespawn_ca.paa";
 			_colorIcon = [1,0.1,0.1,1];
+			if (_unit getUnitTrait "medic" || getNumber (configFile >> "CfgVehicles" >> (typeOf _unit) >> "attendant") == 1 ) then { 
+				_icon = "\a3\ui_f\data\IGUI\Cfg\holdactions\holdAction_reviveMedic_ca.paa";
+			};
 		};
 		
 		// Show stabilised units if allowed
 		if (_unit getVariable "FAR_var_isStable") then { 
 			_icon = "\a3\ui_f\data\IGUI\Cfg\holdActions\holdAction_revive_ca.paa";
+			if (_unit getUnitTrait "medic" || getNumber (configFile >> "CfgVehicles" >> (typeOf _unit) >> "attendant") == 1 ) then { 
+				_icon = "\a3\ui_f\data\IGUI\Cfg\holdactions\holdAction_reviveMedic_ca.paa";
+			};
 			_colorIcon = [0.7,0.0,0.6,1];
 		};
 	};

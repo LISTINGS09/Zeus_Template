@@ -35,6 +35,7 @@ if (_typeofUnit == "m" || (player getUnitTrait "medic")) then {
 	(unitBackpack player) addItemCargoGlobal ["ACE_epinephrine", 10];
 	(unitBackpack player) addItemCargoGlobal ["ACE_tourniquet", 4];
 	(unitBackpack player) addItemCargoGlobal ["ACE_WaterBottle", 2];
+	(unitBackpack player) addItemCargoGlobal ["ACE_bodyBag", 4];
 	
 	if ((missionNamespace getVariable ["ace_medical_fractures", 0]) > 0) then { (unitBackpack player) addItemCargoGlobal ["ACE_splint", 8]; };	// Fractures
 	if ((missionNamespace getVariable ["ace_medical_treatment_locationPAK", 0]) != 4) then { (unitBackpack player) addItemCargoGlobal ["ACE_personalAidKit", 2]; }; // PAKs

@@ -57,3 +57,13 @@
 		picture = "\a3\Ui_f\data\GUI\Cfg\Hints\Fatigue_ca.paa";
 		pictureColor[] = {1,1,1,1};
 	};
+	
+	class End7
+	{
+		title = "Mission Ended";
+		subtitle = "Thats all folks!";
+		description = "The mission is over.";
+		pictureBackground = "\a3\Ui_f\data\GUI\Cfg\Debriefing\debriefingBackground_co.paa";
+		picture = "\a3\Ui_f\data\GUI\Cfg\Debriefing\endDefault_ca.paa";
+		pictureColor[] = {1,1,1,1};
+	};

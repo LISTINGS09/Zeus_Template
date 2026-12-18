@@ -562,6 +562,7 @@ switch (_typeOfUnit) do
 	// LOADOUT: SNIPER
 	case "sn":
 	{
+		_unit addMagazines [_SNrifleMag,_defMags];
 		_unit addMagazines [_SNrifleMag,_defMags_tr];
 		[_unit, _SNrifle] call f_fnc_addWeapon;
 		_unit addMagazines [_pistolmag,3];

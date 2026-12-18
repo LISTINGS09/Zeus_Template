@@ -1,6 +1,7 @@
 // F3 - Folk ARPS Assign Gear Script - NATO
 // Credits: Please see the F3 online manual (http://www.ferstaberinde.com/f3/en/)
 // ================================
+f_var_flagTexture = "\A3\Data_F\Flags\flag_white_CO.paa";
 // GENERAL EQUIPMENT USED BY MULTIPLE CLASSES
 // ATTACHMENTS - PRIMARY
 _attach1 = "acc_flashlight";
@@ -588,6 +589,7 @@ switch (_typeOfUnit) do
 	// LOADOUT: SNIPER
 	case "sn":
 	{
+		_unit addMagazines [_SNrifleMag,_defMags];
 		_unit addMagazines [_SNrifleMag,_defMags_tr];
 		[_unit, _SNrifle] call f_fnc_addWeapon;
 		_unit addMagazines [_pistolmag,3];

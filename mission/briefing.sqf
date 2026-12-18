@@ -120,5 +120,5 @@ if (rank player in ["MAJOR","COLONEL"]) then {
 		_trg setTriggerStatements ["!alive (thisTrigger getVariable ['monitorUnit', objNull]);", format["'%1' setMarkerColorLocal 'ColorGrey';", _mkr],""];
 		_trg setTriggerTimeout [5, 5, 5, true];
 	};
-} forEach (vehicles select { side _x getFriend side group player < 0.6 && count crew _x > 0});
+} forEach (vehicles select { ((side _x) getFriend (side group player)) < 0.6 && count crew _x > 0});
 */

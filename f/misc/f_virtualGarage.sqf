@@ -51,6 +51,12 @@ if (isNil "ZEU_fnc_StartVirtualGarage") then {
 			BIS_fnc_garage_center = createVehicle [_type, getPos _this, [], 0, "NONE"]; 
 			BIS_fnc_garage_center setDir getDir _this; 
 			BIS_fnc_garage_center call compile _call;
+			
+			if (unitIsUAV BIS_fnc_garage_center) then {
+				createVehicleCrew BIS_fnc_garage_center;
+				private _grp = createGroup [side group player, true];
+				(units BIS_fnc_garage_center) joinSilent _grp;
+			};
 		};
 	};
 };

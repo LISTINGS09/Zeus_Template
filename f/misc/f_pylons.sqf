@@ -14,15 +14,43 @@ if (f_pylon_disabled || count (_vType getCompatiblePylonMagazines 1) < 1) exitWi
 
 private _vName = [getText (configFile >> "CfgVehicles" >> _vType >> "displayName"),"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_- .,/[]()"] call BIS_fnc_filterString;
 
-missionNamespace setVariable [format['f_var_pylon_%1', _vType], []]; // Store vehicles starting loadout.
-missionNamespace setVariable [format['f_var_pylon_%1_owner', _vType], []];
+// Store vehicles starting loadout.
+private _pylonCount = count ("true" configClasses (configFile >> "CfgVehicles" >> _vType >> "Components" >> "TransportPylonsComponent" >> "Pylons"));
+
+private _ownerDefaults = [];
+_ownerDefaults resize _pylonCount;
+_ownerDefaults = _ownerDefaults apply { 0 };
+
+private _pylonCount = count (
+    "true" configClasses (
+        configFile >> "CfgVehicles" >> _vType >>
+        "Components" >> "TransportPylonsComponent" >> "Pylons"
+    )
+);
+
+private _pylonVar = format ["f_var_pylon_%1", _vType];
+private _ownerVar = format ["f_var_pylon_%1_owner", _vType];
+
+// Initialise pylon loadout array only if it doesn't exist
+if (isNil { missionNamespace getVariable _pylonVar }) then {
+    missionNamespace setVariable [_pylonVar, []];
+};
+
+// Initialise ownership array only if it doesn't exist
+if (isNil { missionNamespace getVariable _ownerVar }) then {
+    private _ownerDefaults = [];
+    for "_i" from 1 to _pylonCount do {
+        _ownerDefaults pushBack 0;
+    };
+    missionNamespace setVariable [_ownerVar, _ownerDefaults];
+};
 
 if !(f_pylon_excludeMags isEqualType []) then { f_pylon_excludeMags = [] }; // Exclude list must be array!
 
 fnc_pylon_setPylons = {
 	params [["_type", "", [""]]];
 	
-	_nearObjs = nearestObjects [player, [_type], 50];
+	private _nearObjs = nearestObjects [player, [_type], 50];
 	private _v = if (count _nearObjs > 0) then { _nearObjs#0 } else { objNull };
 		
 	private _vName = [getText (configFile >> "CfgVehicles" >> _type >> "displayName"),"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_- .,/[]()"] call BIS_fnc_filterString;
@@ -48,7 +76,19 @@ fnc_pylon_setPylons = {
 	
 	{
 		private _mag = _loadout param [_forEachIndex, ""];
-		private _turret = if (_cfgTurret param [_forEachIndex, []] isEqualTo [0]) then { [0] } else { [] };
+
+		// Default ownership from vehicle configuration
+		private _defaultTurret = if ((_cfgTurret param [_forEachIndex, []]) isEqualTo [0]) then { [0] } else { [] };
+
+		// Check for a manually configured ownership override
+		private _turret = _defaultTurret;
+
+		if (_forEachIndex < count _owner) then {
+			private _override = _owner # _forEachIndex;
+
+			// 0 = Default, [] = Pilot, [0] = Gunner
+			if !(_override isEqualType 0) then { _turret = _override; };
+		};
 		
 		//diag_log text format["[PLY] %1:%2 - W:%3 T:%4", _type, _forEachIndex + 1, _mag, _turret];
 		if (_mag isEqualTo "") then {
@@ -108,13 +148,12 @@ fnc_pylon_getPylons = {
 private _pylonRecord = "<font size='18' color='#FF7F00'>Pylon Template</font><br/>";
 _pylonRecord = _pylonRecord + format["The following allows a Virtual Template to be built and applied to a vehicle in-game. Set up the Template during briefing and then apply it to the vehicle when in the mission. You will have <font color='#00FFFF'>%1 Minutes</font> to apply a Template to the vehicle. After which a <font color='#00FFFF'>Support Vehicle</font> must be present to apply any changes.<br/><br/>", round (f_pylon_freeTime / 60)];
 _pylonRecord = _pylonRecord + format["%1 <font color='#AAAAAA'>(%2 Pylons)</font>", _vName, count ("true" configClasses (configFile >> "CfgVehicles" >> _vType >> "Components" >> "TransportPylonsComponent" >> "pylons"))];
-_pylonRecord = _pylonRecord + format[" | <execute expression=""['%1'] call fnc_pylon_getPylons;"">Vehicle Loadout</execute>", _vType];
-_pylonRecord = _pylonRecord + format[" | <execute expression=""['%1'] call fnc_pylon_setPylons;"">Apply Template</execute><br/>", _vType];
+_pylonRecord = _pylonRecord + format["  |  <execute expression=""['%1'] call fnc_pylon_getPylons;"">Vehicle Loadout</execute>", _vType];
+_pylonRecord = _pylonRecord + format["  |  <execute expression=""['%1'] call fnc_pylon_setPylons;"">Apply Template</execute><br/>", _vType];
 _pylonRecord = _pylonRecord + format["<img image='%1' height='64'/>", getText (configFile >> "CfgVehicles" >> _vType >> "icon") call BIS_fnc_textureVehicleIcon];
 
 // List Pylon Owners
-_pylonOwners = "<br/><br/><font size='14' color='#FF7F00'>Pylon Control</font><br/>You may override the default control of any Pylon to either the Pilot or Gunner. The default owner of the pylon is indicated by *.<br/><br/>";
-
+private _pylonOwners = "<br/><br/><font size='14' color='#FF7F00'>Pylon Control</font><br/>You may override the default control of any Pylon to either the Pilot or Gunner. The default owner of the pylon is indicated by *.<br/><br/>";
 private _pylonConfigs = configProperties [configFile >> "CfgVehicles" >> _vType >> "Components" >> "TransportPylonsComponent" >> "Pylons", "isClass _x"];
 private _hasTurret = false;
 
@@ -124,9 +163,9 @@ private _hasTurret = false;
 	private _pylonNo = _forEachIndex + 1;
 	private _pylonStr = if (_pylonNo > 9) then { _pylonNo } else { '0' + str _pylonNo };
 	_pylonOwners = _pylonOwners + format["ID %1", _pylonStr];
-	_pylonOwners = _pylonOwners + format[" | <execute expression=""systemChat '%3 (%5) owner: Pilot'; f_var_pylon_%1_owner set [%4,[]];"">Pilot%2</execute>", _vType, ["*",""] select _isTurret, configName _x, _forEachIndex, _pylonStr];
-	_pylonOwners = _pylonOwners + format[" | <execute expression=""systemChat '%3 (%5) owner: Gunner'; f_var_pylon_%1_owner set [%4,[0]];"">Gunner%2</execute>", _vType, ["","*"] select _isTurret, configName _x, _forEachIndex, _pylonStr];
-	_pylonOwners = _pylonOwners + format[" | <execute expression=""systemChat '%3 (%5) owner: Default'; f_var_pylon_%1_owner set [%4,0];"">Clear</execute> - <font color='#80FF00'>%3</font><br/>", _vType, "", configName _x, _forEachIndex, _pylonStr];
+	_pylonOwners = _pylonOwners + format["  |  <execute expression=""systemChat '%3 (%5) owner: Pilot'; f_var_pylon_%1_owner set [%4,[]];"">Pilot%2</execute>", _vType, ["*",""] select _isTurret, configName _x, _forEachIndex, _pylonStr];
+	_pylonOwners = _pylonOwners + format["  |  <execute expression=""systemChat '%3 (%5) owner: Gunner'; f_var_pylon_%1_owner set [%4,[0]];"">Gunner%2</execute>", _vType, ["","*"] select _isTurret, configName _x, _forEachIndex, _pylonStr];
+	_pylonOwners = _pylonOwners + format["  |  <execute expression=""systemChat '%3 (%5) owner: Default'; f_var_pylon_%1_owner set [%4,0];"">Clear</execute> - <font color='#80FF00'>%3</font><br/>", _vType, "", configName _x, _forEachIndex, _pylonStr];
 } forEach _pylonConfigs;
 
 // Add to briefing if a turret is present
@@ -145,7 +184,7 @@ _pylonRecord = _pylonRecord + format["<execute expression=""f_var_pylon_%1 = [''
 } forEach ("true" configClasses (configFile >> "CfgVehicles" >> _vType >> "Components" >> "TransportPylonsComponent" >> "Presets"));
 
 _pylonRecord = _pylonRecord + "<br/><br/><font size='14' color='#FF7F00'>Customise Template</font><br/>";
-_pylonRecord = _pylonRecord + "<font size='12' color='#80FF00'>Magazine Type</font> | <font size='12'>Pylon ID</font><br/><font size='10'>Magazine Description<br/></font><br/>";
+_pylonRecord = _pylonRecord + "<font size='12' color='#80FF00'>Magazine Type</font>  |  <font size='12'>Pylon ID</font><br/><font size='10'>Magazine Description<br/></font><br/>";
 
 private _pylonMags = _vType getCompatiblePylonMagazines 0;
 private _magazines = [];
@@ -153,14 +192,14 @@ private _magazines = [];
 
 // For each mag, add 
 {
-	_x params ["_mag"];
+	private _mag = _x;
 	
 	private _name = getText (configFile >> "CfgMagazines" >> _mag >> "displayName");
 	_pylonRecord = _pylonRecord + format["<font size='12' color='#80FF00'>%1 </font>", _name];
 
 	{
 		private _pylonNo = _forEachIndex + 1;
-		if (_mag in _x) then { _pylonRecord = _pylonRecord + format[" | <font size='12'> <execute expression=""systemChat '[%5] Template Pylon%1: %2'; f_var_pylon_%6 set [%3,'%4']"">%1</execute></font>", if (_pylonNo > 9) then { _pylonNo } else { '0' + str _pylonNo }, _name, _forEachIndex, _mag, _vName, _vType] };
+		if (_mag in _x) then { _pylonRecord = _pylonRecord + format["  |  <font size='12'> <execute expression=""systemChat '[%5] Template Pylon%1: %2'; f_var_pylon_%6 set [%3,'%4']"">%1</execute></font>", if (_pylonNo > 9) then { _pylonNo } else { '0' + str _pylonNo }, _name, _forEachIndex, _mag, _vName, _vType] };
 	} forEach _pylonMags;
 	
 	_pylonRecord = _pylonRecord + "<br/>";

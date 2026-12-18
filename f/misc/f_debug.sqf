@@ -9,7 +9,13 @@ _unitsEast = {side _x == east && alive _x && !isPlayer _x} count allUnits;
 _unitsResi = {side _x == resistance && alive _x && !isPlayer _x} count allUnits;
 _unitsCiv = {side _x == civilian && alive _x && !isPlayer _x} count allUnits;
 
-diag_log text format ["Players: %1, AI: BLU/%2, OPF/%3, RES/%4, CIV/%5",count (playableUnits + switchableUnits),_unitsWest,_unitsEast,_unitsResi,_unitsCiv];
+diag_log text format ["PLAYERS:%1%2%3%4%5", 
+	count (playableUnits + switchableUnits),
+	if (_unitsWest > 0) then { format[" - WEST:%1", _unitsWest] } else { "" },
+	if (_unitsEast > 0) then { format[" - EAST:%1", _unitsEast] } else { "" },
+	if (_unitsResi > 0) then { format[" - GUER:%1", _unitsResi] } else { "" },
+	if (_unitsCiv > 0) then { format[" - CIV:%1", _unitsCiv] } else { "" }
+];
 
 // Don't run in full unless it's been called from the Administrator Menu.
 if (isMultiplayer && _limitDebug) exitWith {};
@@ -154,9 +160,15 @@ _arr = [];
 	};
 } forEach allMissionObjects "EmptyDetector";
 
-waitUntil { time > 0 };
+waitUntil { time > 2 };
 
-player globalChat format ["Players: %1, AI: BLU/%2, OPF/%3, RES/%4, CIV/%5",count (playableUnits + switchableUnits),_unitsWest,_unitsEast,_unitsResi,_unitsCiv];
+systemChat format ["PLAYERS:%1%2%3%4%5", 
+	count (playableUnits + switchableUnits),
+	if (_unitsWest > 0) then { format[" - WEST:%1", _unitsWest] } else { "" },
+	if (_unitsEast > 0) then { format[" - EAST:%1", _unitsEast] } else { "" },
+	if (_unitsResi > 0) then { format[" - GUER:%1", _unitsResi] } else { "" },
+	if (_unitsCiv > 0) then { format[" - CIV:%1", _unitsCiv] } else { "" }
+];
 
 // Display Issues List
 if (count (missionNamespace getVariable ["f_var_missionLog",[]]) > 0) then { 
