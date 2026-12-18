@@ -11,7 +11,7 @@
 	Any marker containing text 'safezone' will not spawn units.
 	Any marker containing text 'spawn' will act as an additional spawn point.
 */
-ZQR_version = 1.81;
+ZQR_version = 1.85;
 if !isServer exitWith {};
 
 params [
@@ -692,7 +692,7 @@ zmm_fnc_qrf_spawnCrew = {
 };
 
 zmm_fnc_qrf_spawnGroup = {
-	// [0, getPos player, [[0,0,0]], EAST, selectRandom ZMM_GUER_CasP] call zmm_fnc_qrf_spawnGroup;
+	// [0, getPos player, [player getPos [3000, random 360]], EAST, 8] call zmm_fnc_qrf_spawnGroup;
 	// [0, getPos (selectRandom (allPlayers select { alive _x })), [((selectRandom (allPlayers select { alive _x })) getPos [4000, random 360])], EAST, selectRandom ZMM_GUER_CasP] call zmm_fnc_qrf_spawnGroup;
 	// zmm_fnc_qrf_spawnGroup
 	params [
@@ -711,7 +711,7 @@ zmm_fnc_qrf_spawnGroup = {
 		["WARNING", format["spawnGroup - Exiting: %1 %2 %3", _tries, _spawnArray, _targetPos]] call zmm_fnc_misc_logMsg
 	};
 
-	["DEBUG", format["%1 - qrf_spawnGroup - Creating - %2 [%3] Attempt:%4", _zoneID, _startClass, _side, _tries]] call zmm_fnc_misc_logMsg;
+	["DEBUG", format["Zone %1 - qrf_spawnGroup - Creating - %2 [%3] Attempt:%4", _zoneID, _startClass, _side, _tries]] call zmm_fnc_misc_logMsg;
 
 	private _unitClass = _startClass;
 	private _mainGrp = grpNull;
@@ -728,6 +728,7 @@ zmm_fnc_qrf_spawnGroup = {
 		};
 	} forEach _spawnArray;
 
+	// TODO: Handle Single spawnArray
 	private _startingPos = selectRandom _spawnArray;
 	_startingPos set [2,0];
 	private _enemyMen = missionNamespace getVariable [format["ZMM_%1_Man", _side], [(["O_Soldier_F","B_Soldier_F","I_Soldier_F"] select (_side call BIS_fnc_sideID))]];
@@ -739,11 +740,17 @@ zmm_fnc_qrf_spawnGroup = {
 	};
 
 	private _id = missionNamespace getVariable [format["ZQR_%1_Wave", _zoneID], 0];
-	private _num = (missionNamespace getVariable [format["ZQR_%1_Count", _zoneID], 0]) + 1;	
-	missionNamespace setVariable [format["ZQR_%1_Count", _zoneID], _num];
+	private _gid = "ERROR";
 
-	private _gid = format["W%1_G%2", _id, _num];
-	if (_UPSMkr != "") then { _gid = format["Z%1_%2", _zoneID, _gid] };
+	if (_UPSMkr isEqualTo "") then { 
+		private _countQRF = (missionNamespace getVariable [format["ZQR_%1_Count", _zoneID], 0]) + 1;	
+		missionNamespace setVariable [format["ZQR_%1_Count", _zoneID], _countQRF];
+		_gid = format["QRF%1_W%2_G%3", if (_zoneID > 1) then { format["_Z%1",_zoneID] } else { "" }, _id, _countQRF] 
+	} else { 
+		private _countZGR = (missionNamespace getVariable [format["ZGR_%1_Count", _zoneID], 0]) + 1;	
+		missionNamespace setVariable [format["ZGR_%1_Count", _zoneID], _countZGR];
+		_gid = format["Z%1_%2_%3", _zoneID, _id, _countZGR] 
+	};
 
 	// If _unitClass is array, extract the custom init.
 	// if (_unitClass isEqualType []) then { _unitClass params ["_unitClass","_customInit"] }; // Does this overwrite class correctly??
@@ -772,7 +779,7 @@ zmm_fnc_qrf_spawnGroup = {
 		_grpVeh setDir _dir;
 		
 		_isArmed = [_grpVeh] call zmm_fnc_misc_isArmed;
-		private _fillVeh = if (_vehType in ["ship","air"] || !_isArmed || random 1 > 0.6) then { true } else { false };
+		private _fillVeh = if (_vehType in ["ship","air"] || !_isArmed || ( _UPSMkr isEqualTo "" && random 1 > 0.6)) then { true } else { false };
 						
 		if (_vehType == "air") then {
 			//_grpVeh setVelocity ((vectorNormalized (_targetPos vectorDiff _startingPos)) vectorMultiply 100);
@@ -782,13 +789,12 @@ zmm_fnc_qrf_spawnGroup = {
 		
 		([_grpVeh, _side, _fillVeh] call zmm_fnc_qrf_spawnCrew) params ["_crewGrp","_cargoGrps"];
 		_mainGrp = _crewGrp;
-		_mainGrp setGroupIdGlobal [format["QRF_%1", _gid]];
 		
 		["DEBUG", format["%1 - spawnGroup %2%3%4", _gid, _unitClass, if (_fillVeh) then { " with inf" } else {""}, _startingPos]] call zmm_fnc_misc_logMsg;
 		// Leave group as main if its unarmed, otherwise split them into a infantry group
 		if _fillVeh then {
 			{ 
-				_x setGroupIdGlobal [format["QRF_%1_INF%3", _gid, _forEachIndex]];
+				_x setGroupIdGlobal [format["%1_INF%2", _gid, _forEachIndex + 1]];
 				_x addVehicle _grpVeh;
 				_wp = _x addWaypoint [_targetPos, 50];
 				_wp setWaypointType "GUARD";
@@ -801,7 +807,6 @@ zmm_fnc_qrf_spawnGroup = {
 		["DEBUG", format["%1 - spawnGroup %2", _gid, _unitClass]] call zmm_fnc_misc_logMsg;
 		_mainGrp = [_startingPos, _side, _unitClass] call BIS_fnc_spawnGroup;
 		_mainGrp deleteGroupWhenEmpty true;
-		_mainGrp setGroupIdGlobal [format["QRF_%1", _gid]];
 		{ _x addCuratorEditableObjects [units _mainGrp] } forEach allCurators;
 			
 		_vehArray = (units _mainGrp apply { assignedVehicle _x }) - [objNull];
@@ -815,6 +820,8 @@ zmm_fnc_qrf_spawnGroup = {
 			{ _x addCuratorEditableObjects [[_grpVeh]] } forEach allCurators;
 		};
 	};
+
+	_mainGrp setGroupIdGlobal [_gid];
 
 	if (!isNull _grpVeh && (_vehType == "air" || (random 1 > 0.2 && _isArmed))) then { _grpVeh setVehicleLock "LOCKEDPLAYER" };
 
@@ -1058,6 +1065,8 @@ zmm_fnc_qrf_spawnGroup = {
 			};
 		};
 	};
+	
+	true
 };
 
 zmm_fnc_qrf_spawnPara = {
@@ -1071,13 +1080,13 @@ zmm_fnc_qrf_spawnPara = {
 		["_veh", ""]
 	];
 	
-	["DEBUG", format["%1 - qrf_spawnPara - Creating - %2 [%3]", _zoneID, _veh, _side]] call zmm_fnc_misc_logMsg;
+	["DEBUG", format["Zone %1 - qrf_spawnPara - Creating - %2 [%3]", _zoneID, _veh, _side]] call zmm_fnc_misc_logMsg;
 
 	if (_side isEqualTo CIVILIAN) then {
 		if !(isNil "zmm_fnc_misc_findEnemySide") then { _side = [_targetPos] call zmm_fnc_misc_findEnemySide } else { _side = EAST };
 	};
 	if (_veh isEqualTo "") then { 
-		private _vehArray = missionNamespace getVariable [format["ZMM_%1_Air",_side],[]];
+		_vehArray = missionNamespace getVariable [format["ZMM_%1_Air",_side],[]];
 		
 		_veh = if (count _vehArray > 0) then {
 			selectRandom _vehArray;
@@ -1257,54 +1266,244 @@ zmm_fnc_misc_isArmed = {
 	_weapCount > 0
 };
 
+zmm_fnc_misc_unitGlossary = {
+    // [] call zmm_fnc_misc_unitGlossary; // Displays configured units for WEST, EAST and INDEPENDENT.
+    if (!hasInterface) exitWith {};
+
+    private _sides = [
+        [WEST, "#4080FF", "\A3\ui_f\data\map\markers\nato\b_inf.paa"],
+        [EAST, "#FF4040", "\A3\ui_f\data\map\markers\nato\o_inf.paa"],
+        [INDEPENDENT, "#80FF00", "\A3\ui_f\data\map\markers\nato\n_inf.paa"]
+    ];
+
+    private _categories = [
+        [
+            "Ground Vehicles",
+            ["Truck", "Light", "Medium", "Heavy"],
+            "\A3\ui_f\data\map\markers\nato\b_armor.paa"
+        ],
+        [
+            "Aircraft",
+            ["Air", "CasP", "CasH"],
+            "\A3\ui_f\data\map\markers\nato\b_air.paa"
+        ],
+        [
+            "Combat Support",
+            ["Cas", "Static"],
+            "\A3\ui_f\data\map\markers\nato\b_art.paa"
+        ]
+    ];
+
+    // Escape display names before inserting them into diary HTML.
+    private _fnc_escapeHTML = {
+        params ["_text"];
+
+        private _result = "";
+
+        {
+            _result = _result + (
+                switch (_x) do {
+                    case 38:  {"&amp;"};
+                    case 60:  {"&lt;"};
+                    case 62:  {"&gt;"};
+                    case 34:  {"&quot;"};
+                    case 39:  {"&#39;"};
+                    default   {toString [_x]};
+                }
+            );
+        } forEach toArray _text;
+
+        _result
+    };
+
+    // Retrieve display names and icons from ZMM configurations.
+    private _fnc_getUnits = {
+        params ["_sideKey", "_configNames"];
+
+        private _units = [];
+
+        {
+            private _varName = format ["ZMM_%1_%2", _sideKey, _x];
+            private _config = missionNamespace getVariable [_varName, []];
+
+            {
+                private _class = if (_x isEqualType []) then {
+                    _x param [0, ""]
+                } else {
+                    _x
+                };
+
+                if (_class isEqualType "" && {
+                    isClass (configFile >> "CfgVehicles" >> _class)
+                }) then {
+                    private _cfg = configFile >> "CfgVehicles" >> _class;
+
+                    private _displayName = getText (_cfg >> "displayName");
+                    if (_displayName isEqualTo "") then {
+                        _displayName = _class;
+                    };
+
+                    // Resolve the configured vehicle icon.
+                    private _iconName = getText (_cfg >> "icon");
+                    private _icon = "";
+
+                    if (_iconName != "") then {
+                        if (_iconName select [0, 1] == "\") then {
+                            _icon = _iconName;
+                        } else {
+                            _icon = getText (
+                                configFile >> "CfgVehicleIcons" >> _iconName
+                            );
+                        };
+                    };
+
+                    // Fallback for classes without a usable icon.
+                    if (_icon isEqualTo "") then {
+                        _icon = "\A3\ui_f\data\map\vehicleicons\iconMan_ca.paa";
+                    };
+
+                    _units pushBackUnique [
+                        _displayName,
+                        _icon
+                    ];
+                };
+            } forEach _config;
+
+        } forEach _configNames;
+
+        _units sort true;
+        _units
+    };
+
+    private _html = "
+    <font color='#80FF00' size='18'>UNIT INTELLIGENCE</font><br/>
+	The following forces may be encountered during operations.<br>Actual enemy deployments will vary depending on the mission.
+    <br/><br/>
+    ";
+
+    {
+        _x params ["_side", "_sideColour", "_sideIcon"];
+
+		private _sideHTML = "";
+        /*private _sideHTML = format [
+            "<img image='%1' color='%2' width='45' height='45'/> <font color='%2' size='16'>%1</font><br/><br/>",
+            _sideIcon,
+            _sideColour
+        ];*/
+
+        private _sideHasUnits = false;
+
+        {
+            _x params ["_category", "_configNames", "_icon"];
+
+            private _units = [_side, _configNames] call _fnc_getUnits;
+
+            if !(_units isEqualTo []) then {
+                _sideHasUnits = true;
+
+                _sideHTML = _sideHTML + format [
+                    "<font color='%2'>%1 %3</font><br/>",
+                    _side,
+					_sideColour,
+                    _category
+                ];
+
+                {
+                    _x params ["_displayName", "_unitIcon"];
+
+                    _sideHTML = _sideHTML + format [
+                        "<img image='%1' width='20' height='20'/> %2<br/>",
+                        _unitIcon,
+                        [_displayName] call _fnc_escapeHTML
+                    ];
+                } forEach _units;
+
+                _sideHTML = _sideHTML + "<br/>";
+            };
+
+        } forEach _categories;
+
+        if (_sideHasUnits) then {
+            _html = _html + _sideHTML;
+        };
+
+    } forEach _sides;
+
+	// Remove previous record if this script has already run.
+	if (!isNil "DiaryRecord_ZMMUnits") then {
+		player removeDiaryRecord ["Diary", DiaryRecord_ZMMUnits];
+	};
+
+	DiaryRecord_ZMMUnits = player createDiaryRecord [ "Diary", ["Unit Intelligence", _html]];
+	
+	true
+};
+
 zmm_fnc_misc_checkConfig = {
 	// zmm_fnc_misc_checkConfig
 	params [["_side", EAST]];
 
-	private _toCheck = [];
-	_toCheck pushBack (missionNamespace getVariable [format["ZMM_%1_Truck",_side],[]]);
-	_toCheck pushBack (missionNamespace getVariable [format["ZMM_%1_Light",_side],[]]);
-	_toCheck pushBack (missionNamespace getVariable [format["ZMM_%1_Medium",_side],[]]);
-	_toCheck pushBack (missionNamespace getVariable [format["ZMM_%1_Heavy",_side],[]]);
-	_toCheck pushBack (missionNamespace getVariable [format["ZMM_%1_Air",_side],[]]);
-	_toCheck pushBack (missionNamespace getVariable [format["ZMM_%1_CasP",_side],[]]);
-	_toCheck pushBack (missionNamespace getVariable [format["ZMM_%1_CasH",_side],[]]);
-	_toCheck pushBack (missionNamespace getVariable [format["ZMM_%1_Cas",_side],[]]);
-	_toCheck pushBack (missionNamespace getVariable [format["ZMM_%1_Boat",_side],[]]);
-	_toCheck pushBack (missionNamespace getVariable [format["ZMM_%1_Convoy",_side],[]]);
-	_toCheck pushBack (missionNamespace getVariable [format["ZMM_%1_Static",_side],[]]);
-	_toCheck pushBack (missionNamespace getVariable [format["ZMM_%1_Util",_side],[]]);
+	private _configs = ["Man","Man_SF","Truck","Light","Medium","Heavy","Air","Para","CasP","CasH","Cas","Boat","Static","Util"];
 
-	// Check Vehicles
 	{
-		{
-			_x params [["_obj",""],["_init",""]];
-			
-			if (_obj isEqualType "") then {
-				if !(isClass (configFile >> "CfgVehicles" >> _obj)) then { ["ERROR", format["Invalid Unit: %1", _obj]] call zmm_fnc_misc_logMsg };
-			} else {
-				if !(isClass _obj) then { ["ERROR", format["Invalid Config: %1", _obj]] call zmm_fnc_misc_logMsg };
-			};
-		} forEach _x;
-	} forEach _toCheck;
+		private _varName = format ["ZMM_%1_%2", _side, _x];
+		private _config = missionNamespace getVariable [_varName, []];
+		private _clean = [];
 
-	// Check Units
-	private _unitArray = missionNamespace getVariable [format["ZMM_%1_Man", _side], []];
-	{ if !(isClass (configFile >> "CfgVehicles" >> _x)) then { ["ERROR", format["Invalid %2 Unit: %1", _x, _side]] call zmm_fnc_misc_logMsg } } forEach _unitArray;
+		if (_x in ["Man","Man_SF"]) then {
+			if (count _config > 1 && {(_config # 0) isEqualType ""} && {(_config # 1) isEqualType 0}) then {
+				for "_i" from 0 to (count _config - 1) step 2 do {
+					if (_i + 1 >= count _config) exitWith {
+						["ERROR", format ["%1: Incomplete weighted entry", _varName]] call zmm_fnc_misc_logMsg;
+					};
+					private _class = _config # _i;
+					private _weight = _config # (_i + 1);
+					if (_class isEqualType "" && {_weight isEqualType 0} && {isClass (configFile >> "CfgVehicles" >> _class)}) then {
+						_clean append [_class, _weight];
+					} else {
+						["ERROR", format ["%1: Invalid Unit: %2", _varName, _class]] call zmm_fnc_misc_logMsg;
+					};
+				};
+			} else {
+				{
+					if (_x isEqualType "" && {isClass (configFile >> "CfgVehicles" >> _x)}) then {
+						_clean pushBack _x;
+					} else {
+						["ERROR", format ["%1: Invalid Unit: %2", _varName, _x]] call zmm_fnc_misc_logMsg;
+					};
+				} forEach _config;
+			};
+		} else {
+			{
+				private _obj = if (_x isEqualType []) then {_x param [0, ""]} else {_x};
+				private _valid = if (_obj isEqualType "") then {isClass (configFile >> "CfgVehicles" >> _obj)} else {isClass _obj};
+
+				if (_valid) then {
+					_clean pushBack _x;
+				} else {
+					["ERROR", format ["%1: Invalid Config: %2", _varName, _obj]] call zmm_fnc_misc_logMsg;
+				};
+			} forEach _config;
+		};
+
+		if (count _clean > 0) then { missionNamespace setVariable [_varName, _clean, true]; };
+	} forEach _configs;
 };
 
 zmm_fnc_qrf_createWave = {
 	// zmm_fnc_qrf_createWave
 	params [
-		["_wave", 1]
+		["_zoneID", 0]
+		,["_wave", 1]
 		,["_side", EAST]
-		,["_hasLand", true]
-		,["_hasRoad", true]
-		,["_hasSea", false]
-		,["_hasAir", true]
 		,["_difficulty", missionNamespace getVariable ["ZZM_Diff", missionNamespace getVariable ["f_param_ZMMDiff", 1]]]
 	];
-
+	
+	private _hasLand = count (missionNamespace getVariable [format["ZQR_%1_Spawn_Land", _zoneID], []]) > 1;
+	private _hasRoad = count (missionNamespace getVariable [format["ZQR_%1_Spawn_Road", _zoneID], []]) > 0;
+	private _hasSea = count (missionNamespace getVariable [format["ZQR_%1_Spawn_Sea", _zoneID], []]) > 0;
+	private _hasAir = count (missionNamespace getVariable [format["ZQR_%1_Spawn_Air", _zoneID], missionNamespace getVariable [format["ZQR_%1_Spawn_AirFar", _zoneID], []]]) > 0;
+	
 	private _waveInfo = [];
 	private _players = (if (isMultiplayer) then {
 		count (allPlayers select { alive _x })
@@ -1330,7 +1529,7 @@ zmm_fnc_qrf_createWave = {
 
 	private _effectivePlayers = (_players * (1 + _gunners * 0.25)) * (0.75 + _difficulty * 0.25);
 
-	["INFO", format["W%1 - qrf_createWave - PLRS:%2 EFCT:%3 - LAND:%4 ROAD:%5 SEA:%6 AIR:%7", _wave, _players, _effectivePlayers, _hasLand, _hasRoad, _hasSea, _hasAir]] call zmm_fnc_misc_logMsg;
+	["DEBUG", format["Zone %1 Wave %2 - qrf_createWave - PLRS:%3 (%4) - LAND:%5 ROAD:%6 SEA:%7 AIR:%8", _zoneID, _wave, _players, _effectivePlayers, _hasLand, _hasRoad, _hasSea, _hasAir]] call zmm_fnc_misc_logMsg;
 
 	// Vehicle pools
 	private _vehTruck = missionNamespace getVariable [format["ZMM_%1_Truck",_side],[]];
@@ -1340,6 +1539,7 @@ zmm_fnc_qrf_createWave = {
 	private _vehUtil = missionNamespace getVariable [format["ZMM_%1_Util",_side],[]];
 	private _vehStatic = missionNamespace getVariable [format["ZMM_%1_Static",_side],[]];
 	private _vehAirTransport =  missionNamespace getVariable [format["ZMM_%1_Air",_side],[]];
+	private _vehAirPara =  missionNamespace getVariable [format["ZMM_%1_Para",_side], missionNamespace getVariable [format["ZMM_%1_Air",_side],[]]];
 	private _vehAirPlane = missionNamespace getVariable [format["ZMM_%1_CasP",_side], missionNamespace getVariable [format["ZMM_%1_Cas",_side],[]]];
 	private _vehAirHeli = missionNamespace getVariable [format["ZMM_%1_CasH",_side], missionNamespace getVariable [format["ZMM_%1_Cas",_side],[]]];
 	private _vehBoat = missionNamespace getVariable [format["ZMM_%1_Boat",_side],["I_C_Boat_Transport_02_F"]];
@@ -1391,8 +1591,7 @@ zmm_fnc_qrf_createWave = {
 	private _mediumVehGroups = if (_wave >= 3) then { (floor((_effectivePlayers / 12) * ((_wave - 2) / 3) * _difficulty)) max (if (_wave >= 6 && _players >= 8) then { 1 } else { 0 }) min 3 } else { 0 };
 	private _heavyVehGroups = if (_wave >= 5) then { floor((_effectivePlayers / 14) * ((_wave - 4) / 4) * _difficulty) min 2 } else { 0 };
 
-	 // Reduce infantry groups based on ground vehicles only.
-	 // Aircraft do not reduce infantry numbers.
+	 // Reduce infantry groups based on ground vehicles only. Aircraft do not reduce infantry numbers.
 	private _vehicleGroupCount = _lightVehGroups + _mediumVehGroups + _heavyVehGroups;
 	private _infantryReduction = floor (_vehicleGroupCount / 3);
 	_infantryGroups = ( _infantryGroups - _infantryReduction ) max 2;
@@ -1529,8 +1728,169 @@ zmm_fnc_qrf_createWave = {
 	["INFO", format["W%1 - qrf_createWave - INF:%2(%3) LGT:%4 MED:%5 HVY:%6 AIR:%7", _wave, _infantryGroups, _unitCount, _lightVehGroups, _mediumVehGroups, _heavyVehGroups, _planeVehGroups]] call zmm_fnc_misc_logMsg;
 
 	_waveInfo
+};
 
+zmm_fnc_qrf_singleSpawn = {
+	// [1, "TEAM"] spawn zmm_fnc_qrf_singleSpawn;
+	params [["_zoneID", 1], ["_qrfType", "TEAM"]];
+	
+	if (_zoneID < 0) exitWith {};
+		
+	private _centre = getMarkerPos format["MKR_ZQR_%1", _zoneID];
+	private _side = missionNamespace getVariable [format["ZQR_%1_Side", _zoneID], EAST];
+	
+	private _posArr = [];
+	private _vehArr = [];
+	
+	if (_centre isEqualTo [0,0,0]) then {
+		["WARNING", format["[QRF] Zone%1 - Invalid Destination Marker: 'MKR_ZQR_%1'", _zoneID]] call zmm_fnc_misc_logMsg;
+	};
+		
+	switch (toUpper(_qrfType)) do {
+		case "PARA": {
+			_vehArr = missionNamespace getVariable [format["ZMM_%1_Para", _side], missionNamespace getVariable [format["ZMM_%1_Air", _side], []]];
+			_posArr = missionNamespace getVariable [format["ZQR_%1_Spawn_Air", _zoneID], []];
+			if (count _vehArr > 0 && count _posArr > 0) exitWith { [_zoneID, _centre, _posArr, _side, selectRandom _vehArr] spawn zmm_fnc_qrf_spawnPara };
+		};
+		case "TRUCK": {
+			_vehArr = missionNamespace getVariable [format["ZMM_%1_Truck", _side], []];
+			_posArr = missionNamespace getVariable [format["ZQR_%1_Spawn_Road", _zoneID], []];
+			if (count _vehArr > 0 && count _posArr > 0) exitWith { [_zoneID, _centre, _posArr, _side, selectRandom _vehArr, 500] spawn zmm_fnc_qrf_spawnGroup };
+		};
+		case "LIGHT": {
+			_vehArr = missionNamespace getVariable [format["ZMM_%1_Light", _side], []];
+			_posArr = missionNamespace getVariable [format["ZQR_%1_Spawn_Road", _zoneID], []];
+			if (count _vehArr > 0 && count _posArr > 0) exitWith { [_zoneID, _centre, _posArr, _side, selectRandom _vehArr, 500] spawn zmm_fnc_qrf_spawnGroup };
+		};
+		case "MEDIUM": {
+			_vehArr = missionNamespace getVariable [format["ZMM_%1_Medium", _side], []];
+			_posArr = missionNamespace getVariable [format["ZQR_%1_Spawn_Road", _zoneID], []];
+			if (count _vehArr > 0 && count _posArr > 0) exitWith { [_zoneID, _centre, _posArr, _side, selectRandom _vehArr, 500] spawn zmm_fnc_qrf_spawnGroup };
+		};
+		case "HEAVY": {
+			_vehArr = missionNamespace getVariable [format["ZMM_%1_Heavy", _side], []];
+			_posArr = missionNamespace getVariable [format["ZQR_%1_Spawn_Road", _zoneID], []];
+			if (count _vehArr > 0 && count _posArr > 0) exitWith { [_zoneID, _centre, _posArr, _side, selectRandom _vehArr, 500] spawn zmm_fnc_qrf_spawnGroup };
+		};
+		case "AIR": {
+			_vehArr = missionNamespace getVariable [format["ZMM_%1_Air", _side], []];
+			_posArr = missionNamespace getVariable [format["ZQR_%1_Spawn_Air", _zoneID], []];
+			if (count _vehArr > 0 && count _posArr > 0) exitWith { [_zoneID, _centre, _posArr, _side, selectRandom _vehArr, 1000] spawn zmm_fnc_qrf_spawnGroup };
+		};
+		case "CASH": {
+			_vehArr = missionNamespace getVariable [format["ZMM_%1_CasH", _side], missionNamespace getVariable [format["ZMM_%1_Cas", _side], []]];
+			_posArr = missionNamespace getVariable [format["ZQR_%1_Spawn_AirFar", _zoneID], []];
+			if (count _vehArr > 0 && count _posArr > 0) exitWith { [_zoneID, _centre, _posArr, _side, selectRandom _vehArr, 1000] spawn zmm_fnc_qrf_spawnGroup };
+		};
+		case "CASP": {
+			_vehArr = missionNamespace getVariable [format["ZMM_%1_CasP", _side], missionNamespace getVariable [format["ZMM_%1_Cas", _side], []]];
+			_posArr = missionNamespace getVariable [format["ZQR_%1_Spawn_AirFar", _zoneID], []];
+			if (count _vehArr > 0 && count _posArr > 0) exitWith { [_zoneID, _centre, _posArr, _side, selectRandom _vehArr, 1000] spawn zmm_fnc_qrf_spawnGroup };
+		};
+		case "BOAT": {
+			_vehArr = missionNamespace getVariable [format["ZMM_%1_Boat", _side], []];
+			_posArr = missionNamespace getVariable [format["ZQR_%1_Spawn_Sea", _zoneID], []];
+			if (count _vehArr > 0 && count _posArr > 0) exitWith { [_zoneID, _centre, _posArr, _side, selectRandom _vehArr, 500] spawn zmm_fnc_qrf_spawnGroup };
+		};
+		case "TEAM": {
+			_posArr = missionNamespace getVariable [format["ZQR_%1_Spawn_House", _zoneID], []];
+			if (count _posArr > 0) exitWith { [_zoneID, _centre, _posArr, _side, 4, 200] spawn zmm_fnc_qrf_spawnGroup };
+		};
+		case "SQUAD": {
+			_posArr = missionNamespace getVariable [format["ZQR_%1_Spawn_House", _zoneID], []];
+			if (count _posArr > 0) exitWith { [_zoneID, _centre, _posArr, _side, 8, 200] spawn zmm_fnc_qrf_spawnGroup };
+		};
+		default {
+			["ERROR", format["Zone %1 - qrf_spawnType - Invalid Type: %2", _zoneID, _qrfType]] call zmm_fnc_misc_logMsg;
+		};
+	};
+	
+	["DEBUG", format["Zone %1 - qrf_spawnType - Failed to create %2 - No valid %3%4", _zoneID, _qrfType, if (count _posArr > 0) then { "" } else { "Positions" }, if (count _vehArr > 0) then { "" } else { "Vehicles" } ]] call zmm_fnc_misc_logMsg;
+};
 
+zmm_fnc_qrf_waveLoop = {
+	params [["_zoneID", 1]];
+	
+	private _centre = getMarkerPos format["MKR_ZQR_%1", _zoneID];
+	private _side = missionNamespace getVariable [format["ZQR_%1_Side", _zoneID], EAST];
+	private _delay = missionNamespace getVariable [format["ZQR_%1_WaveDelay", _zoneID], 600];
+	private _spawnDist = missionNamespace getVariable [format["ZQR_%1_SpawnDist", _zoneID], 1200];
+	
+	if (_centre isEqualTo [0,0,0]) then {
+		["WARNING", format["[QRF] Zone%1 - Invalid Destination Marker: 'MKR_ZQR_%1'", _zoneID]] call zmm_fnc_misc_logMsg;
+	};
+	
+	private _spawnAir = missionNamespace getVariable [format["ZQR_%1_Spawn_Air", _zoneID], []];
+	private _spawnAirFar = missionNamespace getVariable [format["ZQR_%1_Spawn_AirFar", _zoneID], []];
+	private _spawnSea = missionNamespace getVariable [format["ZQR_%1_Spawn_Sea", _zoneID], []];
+	private _spawnLand = missionNamespace getVariable [format["ZQR_%1_Spawn_Land", _zoneID], []];
+	private _spawnRoad = missionNamespace getVariable [format["ZQR_%1_Spawn_Road", _zoneID], []];
+	private _spawnHouse = missionNamespace getVariable [format["ZQR_%1_Spawn_House", _zoneID], []];
+			
+	private _waveCustom = missionNamespace getVariable ["ZMM_WaveCustom", missionNamespace getVariable ["ZQR_WaveCustom", missionNamespace getVariable [format["ZQR_%1_WaveCustom", _zoneID], []]]];
+	private _waveSource = if (count _waveCustom > 0) then {
+		if (count (missionNamespace getVariable ["ZMM_WaveCustom", []]) > 0) then {
+			"ZMM_WaveCustom"
+		} else {
+			if (count (missionNamespace getVariable ["ZQR_WaveCustom", []]) > 0) then {
+				"ZQR_WaveCustom"
+			} else {
+				format ["ZQR_%1_WaveCustom", _zoneID]
+			};
+		};
+	} else {
+		"DYNAMIC"
+	};
+			
+	// Correct if no houses are avaliable
+	if (count _spawnHouse == 0) then { _spawnHouse = _spawnLand };
+	if (count _spawnAir == 0) then { _spawnAir = _spawnAirFar };
+
+	// MAIN
+	// Spawn waves.
+	for [{_wave = 1}, {_wave <= (missionNamespace getVariable [format["ZQR_%1_WaveMax", _zoneID], 3])}, {_wave = _wave + 1}] do {
+		missionNamespace setVariable [format["ZQR_%1_Wave", _zoneID], _wave];
+		missionNamespace setVariable [format["ZQR_%1_Count", _zoneID], 0];	
+		
+		if (missionNamespace getVariable [format["ZQR_%1_Stop", _zoneID], false]) exitWith {};
+		
+		// Stop spawns if no-one is nearby.
+		if (({ _centre distance2D _x < (_spawnDist + 1000) } count (switchableUnits + playableUnits)) isEqualTo 0 && isMultiplayer) exitWith {
+			["DEBUG", format["Wave %1 QRF - Aborted - No players within %2 meters!", _wave, _spawnDist + 1000]] call zmm_fnc_misc_logMsg;
+		};
+		
+		private  _waveInfo = [];
+		if (count _waveCustom > 0) then {
+			_waveInfo = _waveCustom select ((_wave - 1) min (count _waveCustom - 1));
+		} else {
+			// Dynamically Generated per Wave
+			_waveInfo = [_zoneID, _wave, _side] call zmm_fnc_qrf_createWave;
+		};
+				
+		["INFO", format["Zone %1 QRF Wave %2/%3 - Starting %4 Attack Groups (%5)", _zoneID, _wave, (missionNamespace getVariable [format["ZQR_%1_WaveMax", _zoneID], 3]), count _waveInfo, _waveSource]] call zmm_fnc_misc_logMsg;
+		
+		{
+			_x params ["_location","_object"];
+			
+			["DEBUG", format["Zone %1 QRF Wave %2 Group %3 - Spawning %4 (%5)", _zoneID, _wave, _forEachIndex + 1, _location, _object]] call zmm_fnc_misc_logMsg;
+		
+			switch (toLower _location) do {
+				case "air": { [_zoneID, _centre, _spawnAir, _side, _object, 1000] call zmm_fnc_qrf_spawnGroup };
+				case "cas": { [_zoneID, _centre, _spawnAirFar, _side, _object, 1000] call zmm_fnc_qrf_spawnGroup };
+				case "drop": { [_zoneID, _centre, _spawnAir, _side, _object] call zmm_fnc_qrf_spawnPara };
+				case "house": { [_zoneID, _centre, _spawnHouse, _side, _object, 200] call zmm_fnc_qrf_spawnGroup };
+				case "land": { [_zoneID, _centre, _spawnLand, _side, _object, 500] call zmm_fnc_qrf_spawnGroup };
+				case "road": { [_zoneID, _centre, _spawnRoad, _side, _object, 500] call zmm_fnc_qrf_spawnGroup };
+				case "sea": { [_zoneID, _centre, _spawnSea, _side, _object, 800] call zmm_fnc_qrf_spawnGroup };
+				default { ["ERROR", format["QRF Wave %1 - Invalid Spawn Location Type (%2)", _wave, _location]] call zmm_fnc_misc_logMsg };
+			};
+			
+			sleep 5;
+		} forEach _waveInfo;
+		
+		_tNextWave = time + _delay;	
+		waitUntil {sleep 10; time > _tNextWave};
+	};
 };
 
 // Main Code Start
@@ -1540,7 +1900,10 @@ private _difficulty = if !(isNil "_diff") then { _diff } else { missionNamespace
 // ZMM Stealh Ops support
 if !(isNil "_zoneID") then { _instance = _zoneID } else { ZQR_ZoneID = _instance };
 
-missionNamespace setVariable [format["ZQR_%1_WaveMax", _instance], _waveMax * _difficulty];
+missionNamespace setVariable [format["ZQR_%1_WaveMax", _instance], (_waveMax * _difficulty) max 3];
+missionNamespace setVariable [format["ZQR_%1_WaveDelay", _instance], _delay];
+missionNamespace setVariable [format["ZQR_%1_SpawnDist", _instance], _spawnDist];
+missionNamespace setVariable [format["ZQR_%1_Side", _instance], _side];
 
 // Convert passed destination
 switch (typeName _destination) do {
@@ -1559,6 +1922,14 @@ if (count (missionNamespace getVariable [format["ZMM_%1_Man",_side],[]]) == 0) t
 	["ERROR", format["No units in ZMM_%1_Man variable",_side]] call zmm_fnc_misc_logMsg 
 };
 
+// Set Marker (needs to be global so admins can custom spawn
+private _mkr = createMarker [format ["MKR_ZQR_%1", _instance], _destination];
+_mkr setMarkerPos _destination;
+_mkr setMarkerAlpha 0;
+_mkr setMarkerType "mil_dot";
+_mkr setMarkerColorLocal format["color%1", _side];
+_mkr setMarkerTextLocal format["QRF #%1", _instance];
+		
 // Position arrays
 private _safeMarkers = [];
 private _spawnAir = [];
@@ -1577,6 +1948,10 @@ private _spawnSea = [];
 		_mkr setMarkerAlphaLocal 0.25;
 	};
 } forEach ["respawn_west","respawn_east","respawn_guerrila","respawn_civilian"];
+
+{	
+	if (["safezone_", toLower _x] call BIS_fnc_inString) then { _safeMarkers pushBackUnique _x; };
+} forEach allMapMarkers;
 
 // White list custom spawns - Change this marker if needed!
 {	
@@ -1650,85 +2025,39 @@ for [{_i = 0}, {_i <= 360}, {_i = _i + 5}] do {
 	};
 };
 
-private _hasLand = count _spawnLand > 1;
-private _hasRoad = count _spawnRoad > 1;
-private _hasSea = count _spawnSea > 0;
-private _hasAir = count _spawnAir > 0;
-
 // DEBUG: Show Spawn Markers in local
 {
 	_x params ["_posType", "_mkrName", "_mkrText", "_mkrColor"];
 	{
-		private _mrkr = createMarkerLocal [format [_mkrName, _forEachIndex], _x];
+		private _mrkr = createMarkerLocal [format [_mkrName, _instance, _forEachIndex], _x];
 		_mrkr setMarkerPosLocal _x;
 		_mrkr setMarkerTypeLocal "mil_dot";
 		_mrkr setMarkerColorLocal _mkrColor;
-		_mrkr setMarkerTextLocal format[_mkrText,_forEachIndex];
+		_mrkr setMarkerTextLocal format[_mkrText, _instance, _forEachIndex];
 	} forEach _posType;
 } forEach [
-	[_spawnRoad, "mkr_qrf_road_%1", "R%1", "ColorYellow"]
-	,[_spawnLand, "mkr_qrf_land_%1", "L%1", "ColorOrange"]
-	,[_spawnHouse, "mkr_qrf_house_%1", "H%1", "ColorRed"]
-	,[_spawnSea, "mkr_qrf_water_%1", "W%1", "ColorBlue"]
-	,[_spawnAir, "mkr_qrf_air_%1", "A%1", "ColorWhite"]
-	,[_spawnAirFar, "mkr_qrf_airf_%1", "F%1", "ColorGreen"]
+	[_spawnRoad, "mkr_zqm_road_%1_%2", "R%1_%2", "ColorYellow"]
+	,[_spawnLand, "mkr_zqm_land_%1_%2", "L%1_%2", "ColorOrange"]
+	,[_spawnHouse, "mkr_zqm_house_%1_%2", "H%1_%2", "ColorRed"]
+	,[_spawnSea, "mkr_zqm_water_%1_%2", "W%1_%2", "ColorBlue"]
+	,[_spawnAir, "mkr_zqm_air_%1_%2", "A%1_%2", "ColorWhite"]
+	,[_spawnAirFar, "mkr_zqm_airf_%1_%2", "F%1_%2", "ColorGreen"]
 ];
 
-// Correct if no houses are avaliable
-if (count _spawnHouse == 0) then { _spawnHouse = _spawnLand };
-if (count _spawnAir == 0) then { _spawnAir = _spawnAirFar };
-if (count _spawnAirFar == 0) then { _spawnAirFar = _spawnAir };
+// Set Variables
+missionNamespace setVariable [format["ZQR_%1_Spawn_Air", _instance], _spawnAir];
+missionNamespace setVariable [format["ZQR_%1_Spawn_AirFar", _instance], _spawnAirFar];
+missionNamespace setVariable [format["ZQR_%1_Spawn_Sea", _instance], _spawnSea];
+missionNamespace setVariable [format["ZQR_%1_Spawn_Land", _instance], _spawnLand];
+missionNamespace setVariable [format["ZQR_%1_Spawn_Road", _instance], _spawnRoad];
+missionNamespace setVariable [format["ZQR_%1_Spawn_House", _instance], _spawnHouse];
 
 [_side] call zmm_fnc_misc_checkConfig;
 
-// MAIN
-// Spawn waves.
-for [{_wave = 1}, {_wave <= (missionNamespace getVariable [format["ZQR_%1_WaveMax", _instance], 3])}, {_wave = _wave + 1}] do {
-	missionNamespace setVariable [format["ZQR_%1_Wave", _instance], _wave];
-	missionNamespace setVariable [format["ZQR_%1_Count", _instance], 0];	
-	
-	// Stop spawns if no-one is nearby.
-	if (({ _destination distance2D _x < (_spawnDist + 1000) } count (switchableUnits + playableUnits)) isEqualTo 0 && isMultiplayer) exitWith {
-		["DEBUG", format["Wave %1 - Aborted - No players within %2 meters!", _wave, _spawnDist + 1000]] call zmm_fnc_misc_logMsg;
-	};
-	
-	private  _waveInfo = [];
-	if (isNil "_ZMMwaveInfo") then {
-		// Hardcoded Varaible for all waves
-		if (count (missionNamespace getVariable ["ZQR_WaveDetail",missionNamespace getVariable [format["ZQR_%1_WaveDetail", _instance], []]]) > 0) then {
-			private _waveDetail = missionNamespace getVariable ["ZQR_WaveDetail",missionNamespace getVariable [format["ZQR_%1_WaveDetail", _instance], []]];
-			_waveInfo = _waveDetail select ((_wave - 1) min (count _waveDetail - 1));
-		} else {
-			// Dynamically Generated per Wave
-			_waveInfo = [_wave, _side, _hasLand, _hasRoad, _hasSea, _hasAir] call zmm_fnc_qrf_createWave;
-		};
-	} else { 
-		// Hardcoded Varaible for all waves (via ZMM)
-		_waveInfo = _ZMMwaveInfo select ((_wave - 1) min (count _ZMMwaveInfo - 1))
-	};
-	
-	["INFO", format["Zone %1 Wave %2/%3 - Starting %4 Attack Groups: %5", _instance, _wave, (missionNamespace getVariable [format["ZQR_%1_WaveMax", _instance], 3]), count _waveInfo, _waveInfo]] call zmm_fnc_misc_logMsg;
-	
-	//["DEBUG", format["Starting Zone %1 - Wave %2/%3 - %4 %5", _instance, _wave, (missionNamespace getVariable [format["ZQR_%1_WaveMax", _instance], 3]), _side, _waveInfo]] call zmm_fnc_misc_logMsg;
-	{
-		_x params ["_location","_object"];
-		
-		["INFO", format["Zone %1 Wave %2/%3 - Spawning %4 (%5)", _instance, _wave, (missionNamespace getVariable [format["ZQR_%1_WaveMax", _instance], 3]), _location, _object]] call zmm_fnc_misc_logMsg;
-	
-		switch (toLower _location) do {
-			case "air": { [_instance, _destination, _spawnAir, _side, _object, 1000] call zmm_fnc_qrf_spawnGroup };
-			case "cas": { [_instance, _destination, _spawnAirFar, _side, _object, 1000] call zmm_fnc_qrf_spawnGroup };
-			case "drop": { [_instance, _destination, _spawnAir, _side, _object] call zmm_fnc_qrf_spawnPara };
-			case "house": { [_instance, _destination, _spawnHouse, _side, _object, 200] call zmm_fnc_qrf_spawnGroup };
-			case "land": { [_instance, _destination, _spawnLand, _side, _object, 500] call zmm_fnc_qrf_spawnGroup };
-			case "road": { [_instance, _destination, _spawnRoad, _side, _object, 500] call zmm_fnc_qrf_spawnGroup };
-			case "sea": { [_instance, _destination, _spawnSea, _side, _object, 800] call zmm_fnc_qrf_spawnGroup };
-			default { ["ERROR", format["Wave %1 - Invalid Spawn Location Type (%2)", _wave, _location]] call zmm_fnc_misc_logMsg };
-		};
-		
-		sleep 5;
-	} forEach _waveInfo;
-	
-	_tNextWave = time + _delay;	
-	waitUntil {sleep 10; time > _tNextWave};
-};
+["DEBUG", format["[INIT] ZQR_ZoneID = %1", _instance]] call zmm_fnc_misc_logMsg;
+["DEBUG", format["[INIT] ZQR_%1_WaveMax = %2", _instance, (missionNamespace getVariable [format["ZQR_%1_WaveMax", _instance], 3])]] call zmm_fnc_misc_logMsg;
+["DEBUG", format["[INIT] ZQR_%1_WaveDelay = %2", _instance, _delay]] call zmm_fnc_misc_logMsg;
+["DEBUG", format["[INIT] ZQR_%1 Spawns - Air: %2 | Sea: %3 | Land: %4 | Road: %5 | House: %6", _instance, count _spawnAir, count _spawnSea, count _spawnLand, count _spawnRoad, count _spawnHouse]] call zmm_fnc_misc_logMsg;
+["DEBUG", format["[INIT] ZQR_%1_Stop = %2", _instance, false]] call zmm_fnc_misc_logMsg;
+
+[_instance] spawn zmm_fnc_qrf_waveLoop;
