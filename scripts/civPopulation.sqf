@@ -1,22 +1,27 @@
 // Zeus Civilian Spawning - By 2600K Based on Enigma(?) Civilian Script
 // [] execVM "scripts\civPopulation.sqf";
-ZCS_version = 3.21;
+ZCS_version = 3.3;
 if !isServer exitWith {};
 // missionNamespace getVariable ["ZCS_var_deadCivCount", 0] - Keeps a track of total civs killed.
 
 // The following constants may be used to tweak behaviour
-if (isNil "ZCS_var_WaitTime") then { ZCS_var_WaitTime = 60 }; // Maximum standing still time in seconds
-if (isNil "ZCS_var_RunChance") then { ZCS_var_RunChance = 0.25 }; // Chance of running instead of walking
-if (isNil "ZCS_var_UnitsPerBuilding") then { ZCS_var_UnitsPerBuilding = 0.1 };
-if (isNil "ZCS_var_MaxGrpCount") then { ZCS_var_MaxGrpCount = 15 };
-if (isNil "ZCS_var_MinDist") then { ZCS_var_MinDist = 100 };
-if (isNil "ZCS_var_MaxDist") then { ZCS_var_MaxDist = 300 };
-if (isNil "ZCS_var_EnemyChance") then { ZCS_var_EnemyChance = 0.05 }; // Chance of a hostile civilian appearing
-if (isNil "ZCS_var_BomberChance") then { ZCS_var_BomberChance = 0.005 }; // Chance of hostile civilian being a bomber
-if (isNil "ZCS_var_BlackList") then { ZCS_var_BlackList = [] };
-if (isNil "ZCS_var_HideMrk") then { ZCS_var_HideMrk = false };
-if (isNil "ZCS_var_LOWTasks") then { ZCS_var_LOWTasks = true };
-if (isNil "ZCS_var_Debug") then { ZCS_var_Debug = false };
+{
+    _x params ["_var", "_default"];
+	if (isNil _var) then { missionNamespace setVariable [_var, _default, true] };
+} forEach [
+    ["ZCS_var_WaitTime",         60],
+    ["ZCS_var_RunChance",        0.25],
+    ["ZCS_var_UnitsPerBuilding",  0.1],
+    ["ZCS_var_MaxGrpCount",      15],
+    ["ZCS_var_MinDist",          100],
+    ["ZCS_var_MaxDist",          300],
+    ["ZCS_var_EnemyChance",      0.05],
+    ["ZCS_var_BomberChance",     0.005],
+    ["ZCS_var_BlackList",        []],
+    ["ZCS_var_HideMrk",          false],
+    ["ZCS_var_LOWTasks",         true],
+    ["ZCS_var_Debug",            false]
+];
 
 // Define custom gear if needed here - Empty array below will not override class gear, use [""] to force remove gear.
 ZCS_var_UnitGear = [
@@ -66,28 +71,72 @@ if (isNil "ZCS_var_UnitClass") then {
 
 ZCS_fnc_FindSpawnPos = {
 	params ["_playerBuildings"];
-		
+
 	private _tries = 0;
 	private _foundPosition = [];
+	private _spawnSource = "Building";
 
-	while { count _playerBuildings > 0 && count _foundPosition == 0 && _tries < 10 } do {
+	// First attempt: use buildings
+	while {
+		count _playerBuildings > 0 &&
+		count _foundPosition == 0 &&
+		_tries < 10
+	} do {
 		_tries = _tries + 1;
+
 		private _building = selectRandom _playerBuildings;
-		_playerBuildings deleteAt (_playerBuildings find _building); // Remove it from the list
-		//_playerBuildings = _playerBuildings - [_building]; // Remove it from the list
-		
+		_playerBuildings deleteAt (_playerBuildings find _building);
+
 		private _buildingPosList = _building buildingPos -1;
-		
-		if (count _buildingPosList > 0) then {		
-			private _tooClose = (allPlayers findIf { alive _x && _x distance2D _building < ZCS_var_MinDist }) >= 0;
-			
-			if (!_tooClose && (ZCS_var_BlackList findIf {getPos _building inArea _x} < 0)) exitWith {
+
+		if (count _buildingPosList > 0) then {
+			private _tooClose = (allPlayers findIf {
+				alive _x && _x distance2D _building < ZCS_var_MinDist
+			}) >= 0;
+
+			if (
+				!_tooClose &&
+				{ ZCS_var_BlackList findIf { getPos _building inArea _x } < 0 }
+			) exitWith {
 				_foundPosition = selectRandom _buildingPosList;
 			};
 		};
 	};
-	
-	if ZCS_var_Debug then { diag_log text format["[ZCS] DEBUG - FindSpawnPos: Found %1 after %2 attempts.", _foundPosition, _tries] };
+
+	// Fallback: random ground position near a player
+	if (_foundPosition isEqualTo []) then {
+		_spawnSource = "Ground";
+		private _players = allPlayers select { alive _x };
+
+		if (count _players > 0) then {
+			private _player = selectRandom _players;
+
+			for "_i" from 1 to 20 do {
+				private _pos = (getPosATL _player) getPos [
+					ZCS_var_MinDist + random (ZCS_var_MaxDist - ZCS_var_MinDist),
+					random 360
+				];
+
+				if (
+					!surfaceIsWater _pos &&
+					{ !isOnRoad _pos } &&
+					{ (allPlayers findIf { alive _x && _x distance2D _pos < ZCS_var_MinDist }) < 0 } &&
+					{ ZCS_var_BlackList findIf { _pos inArea _x } < 0 }
+				) exitWith {
+					_foundPosition = _pos;
+				};
+			};
+		};
+	};
+
+	if (ZCS_var_Debug) then {
+		diag_log text format [
+			"[ZCS] DEBUG - FindSpawnPos: Found %1 (%3) after %2 building attempts.",
+			_foundPosition,
+			_tries,
+			_spawnSource	
+		];
+	};
 
 	_foundPosition
 };
@@ -201,10 +250,12 @@ ZCS_fnc_DressUnit = {
 };
 
 ZCS_fnc_SpawnUnit = {
-	params [["_pos",[]]];
+	params [["_pos", []]];
 	
-	if (_pos isEqualTo []) exitWith { objNull };
-	
+	if (_pos isEqualTo []) then {
+		_pos = [[] call ZCS_fnc_NearBuildings] call ZCS_fnc_FindSpawnPos;
+	};
+		
 	private _unit = createAgent [selectRandom ZCS_var_UnitClass, [0,0,0], [], 0, "NONE"];
 	
 	[_unit] spawn ZCS_fnc_DressUnit;
@@ -259,46 +310,79 @@ ZCS_fnc_SpawnUnit = {
 };
 
 ZCS_fnc_SpawnHunter = {
-	params [["_pos",[]]];
-	
+	params [["_pos", []]];
+
+	// Find spawn position
 	if (_pos isEqualTo []) then {
 		_pos = [[] call ZCS_fnc_NearBuildings] call ZCS_fnc_FindSpawnPos;
 	};
-	
-	private _huntPlayer = selectRandom (allPlayers select { alive _x && vehicle _x == _x });
-	 
-	if(isNil "_huntPlayer") exitWith { objNull };
 
-	private _enemyGroup = createGroup [if (side group _huntPlayer getFriend WEST < 0.6 && WEST countSide allGroups > 0) then { WEST } else { if (side group _huntPlayer getFriend EAST < 0.6 && EAST countSide allGroups > 0) then { EAST } else { INDEPENDENT }; }, true];
+	if (_pos isEqualTo []) exitWith { objNull };
+
+	// Select a living player on foot
+	private _huntPlayers = allPlayers select { alive _x && vehicle _x == _x };
+
+	if (_huntPlayers isEqualTo []) exitWith { objNull };
+
+	private _huntPlayer = selectRandom _huntPlayers;
+
+	// Find nearest hostile group to the selected player
+	private _enemyGroups = allGroups select { alive leader _x && { (side group _huntPlayer) getFriend (side _x) < 0.6 } };
+	_enemyGroups = [_enemyGroups, [], { leader _x distance2D _huntPlayer }, "ASCEND"] call BIS_fnc_sortBy;
+
+	private _enemySide = if (_enemyGroups isEqualTo []) then { INDEPENDENT } else { side (_enemyGroups#0) };
+	private _enemyGroup = createGroup [_enemySide, true];
+
+	// Find suitable weapon donor
+	private _copyUnits = allUnits select {
+		alive _x &&
+		{ side group _x isEqualTo _enemySide } &&
+		{ primaryWeapon _x != "" } &&
+		{ count primaryWeaponMagazine _x > 0 }
+	};
+
+	if (_copyUnits isEqualTo []) exitWith { deleteGroup _enemyGroup; objNull };
 	
-	private _hunter = (createGroup [civilian, true]) createUnit [selectRandom ZCS_var_UnitClass, [0,0,0], [], 0, "FORM"];
-	[_hunter] joinSilent _enemyGroup; // BugFix - createUnit group is ignored?
-	
+	private _unitClass = selectRandom ZCS_var_UnitClass;
+	private _config = configFile >> "CfgVehicles" >> _unitClass;
+	private _uniform = getText (_config >> "uniformClass");
+	private _headgear = getText (_config >> "headgear");
+
+	// Create hunter
+	private _hunter = _enemyGroup createUnit [ ["O_G_Survivor_F","B_G_Survivor_F","I_G_Survivor_F"] select (_enemySide call BIS_fnc_sideID), [0,0,0], [], 0, "NONE" ];
+	[_hunter] joinSilent _enemyGroup;
+
+	// Dress hunter
 	[_hunter] call ZCS_fnc_DressUnit;
-	
-	private _copyUnit = selectRandom (allUnits select { side group _x isEqualTo side _enemyGroup && count primaryWeaponMagazine _x > 0 });	
-	
-	if (isNil "_copyUnit") exitWith {};
-	
-	private _weapon = primaryWeapon _copyUnit;
-	private _ammo = (primaryWeaponMagazine _copyUnit)#0;
 
-	uniformContainer _hunter addItemCargo ["HandGrenade", 2];
+	private _copyUnit = selectRandom _copyUnits;
 	
-	if (random 1 <= 0.9) then {
+	if (_uniform != "") then { _hunter forceAddUniform _uniform } else { _hunter forceAddUniform (uniform _copyUnit) };
+	if (_headgear != "") then { _hunter addHeadgear _headgear };
+
+	private _weapon = primaryWeapon _copyUnit;
+	private _ammo = (primaryWeaponMagazine _copyUnit) # 0;
+
+	// Equipment
+	uniformContainer _hunter addItemCargo ["HandGrenade", 2];
+
+	if (random 1 > 0.1) then {
 		uniformContainer _hunter addMagazineCargo [_ammo, 3];
 		_hunter addWeapon _weapon;
 	};
-	_hunter setCombatMode "RED";
-	_hunter setBehaviour "AWARE";
-	
-	_hunter setPos _pos;
-	{ _x addCuratorEditableObjects [[_hunter],true] } forEach allCurators;
 
+	// Position
+	_hunter setPos _pos;
+
+	// Zeus visibility
+	{ _x addCuratorEditableObjects [[_hunter], true] } forEach allCurators;
+
+	// Stalk selected player
 	[_enemyGroup, group _huntPlayer] spawn BIS_fnc_Stalk;
-	
+
 	_hunter
 };
+
 
 ZCS_fnc_SpawnBomber = {
 	params [["_pos",[]]];
@@ -306,23 +390,33 @@ ZCS_fnc_SpawnBomber = {
 	if (_pos isEqualTo []) then {
 		_pos = [[] call ZCS_fnc_NearBuildings] call ZCS_fnc_FindSpawnPos;
 	};
+
+	if (_pos isEqualTo []) exitWith { objNull };
 	
 	private _huntPlayer = selectRandom (allPlayers select { alive _x && vehicle _x == _x });
-	 
 	if(isNil "_huntPlayer") exitWith { objNull };
-	
-	private _enemyGroup = createGroup [if (side group _huntPlayer getFriend WEST < 0.6 && WEST countSide allGroups > 0) then { WEST } else { if (side group _huntPlayer getFriend EAST < 0.6 && EAST countSide allGroups > 0) then { EAST } else { INDEPENDENT }; }, true];
+		
+	private _playerSide = side group _huntPlayer;
+	private _enemyGroups = allGroups select { alive leader _x && { _playerSide getFriend (side _x) < 0.6 } };
+	_enemyGroups = [_enemyGroups, [], { leader _x distance2D _huntPlayer }, "ASCEND"] call BIS_fnc_sortBy;
+
+	private _enemySide = if (_enemyGroups isEqualTo []) then { INDEPENDENT } else { side (_enemyGroups#0) };
+	private _enemyGroup = createGroup [_enemySide, true];
+	 
+	private _copyUnits = allUnits select {
+		alive _x &&
+		{ side group _x isEqualTo side _enemyGroup } &&
+		{ backpack _x != "" }
+	};
+
+	if (_copyUnits isEqualTo []) exitWith { deleteGroup _enemyGroup; objNull };
 	
 	private _bomber = ( createGroup [civilian, true]) createUnit [selectRandom ZCS_var_UnitClass, [0,0,0], [], 0, "FORM"];
 	[_bomber] joinSilent _enemyGroup; // BugFix - createUnit group is ignored?
 	
 	[_bomber] spawn ZCS_fnc_DressUnit;
-	
-	private _copyUnit = selectRandom (allUnits select { side group _x isEqualTo side _enemyGroup && backpack _x != "" });	
-	
-	if (isNil "_copyUnit") exitWith {};
-	
-	
+
+	private _copyUnit = selectRandom _copyUnits;
 	_bomber addBackpack (backpack _copyUnit);
 	
 	private _ied1 = "DemoCharge_Remote_Ammo" createVehicle [0,0,0];
@@ -363,8 +457,22 @@ ZCS_fnc_SpawnBomber = {
 		waitUntil { sleep 1; if !(_noBeep) then { playSound3D ["A3\sounds_f\sfx\beep_target.wss", _unit, false, getPosASL _unit, 1, 0.5, 100] }; (!alive _unit || allPlayers findIf { alive _x && _unit distance _x < 5 } >= 0) };
 
 		if(random 1 > 0.2) then {
-			_exp = "HelicopterExploSmall" createVehicle (getPos _unit);
+			private _explosives = configProperties [
+				configFile >> "CfgAmmo",
+				"isClass _x"
+			] select {
+				!(getText (_x >> "simulation") in ["shotShell", "shotSubmunitions", "laserDesignate", ""]) &&
+				getNumber (_x >> "explosive") isEqualTo 1 &&
+				getNumber (_x >> "indirectHitRange") > 1 &&
+				getNumber (_x >> "indirectHitRange") < 6 &&
+				getNumber (_x >> "hit") > 0
+			};
+			
+			sleep random 5;
+			private _ammo = if (count _explosives > 0) then { configName (selectRandom _explosives) } else { "HelicopterExploSmall" };
+			private _exp = createVehicle [_ammo, getPos _unit, [], 25, "CAN_COLLIDE"];
 			_exp attachTo [_unit,[-0.02,-0.07,0.042],"rightHand"];
+			_exp setDamage 1;
 		};
 	};
 	
@@ -374,13 +482,14 @@ ZCS_fnc_SpawnBomber = {
 sleep 0.5;
 
 // Internal Counter
+missionNamespace setVariable ["ZCS_var_Running", true, true];
 ZCS_Count = 0;
 ZCS_CivList = []; // Items of type [unit, destination pos, last pos, isMoving, nextActionTime, isRunning].
-ZCS_var_Running = true;
+
 ZCS_var_CachedBuildings = [];
 ZCS_var_NextBuildingScan = 0;
 
-while { ZCS_var_Running } do {
+while { missionNamespace getVariable ["ZCS_var_Running", false] } do {
 	if (time > ZCS_var_NextBuildingScan) then {
 		ZCS_var_CachedBuildings = [] call ZCS_fnc_NearBuildings;
 		ZCS_var_NextBuildingScan = time + 60;
